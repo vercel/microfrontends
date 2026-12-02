@@ -109,6 +109,29 @@ export const validateConfigPaths = (
 // From https://github.com/pillarjs/path-to-regexp/blob/75a92c3d7c42159f459ab42f346899152906ea8c/src/index.ts#L183-L184
 const PATH_DEFAULT_PATTERNS = ['[^\\/#\\?]+?', '(?:(?!\\.)[^\\/#\\?])+?'];
 
+// Vercel's proxy does not evaluate the regex of a wildcard. It splits the
+// alternatives of `(a|b)` and `((?!a|b).*)` on `|` and compares each one to the
+// request path as literal text. The only syntax it resolves first is a
+// backslash escape, which is always read as the escaped character itself.
+// Anything path-to-regexp would read as regex syntax instead matches
+// differently in production: unescaped special characters (`ai$`), and escapes
+// of letters or digits (`\x2f`, `\d`).
+const UNSUPPORTED_IN_ALTERNATIVES =
+  /\\[^a-z\d]|(?<unsupported>\\(?:x[\da-f]{2}|u[\da-f]{4}|.)|[$^.*+?()[\]{}])/gi;
+
+function findUnsupportedInAlternatives(pattern: string): string[] {
+  const alternatives =
+    /^\(\?!(?<alternatives>.*)\)\.\*$/.exec(pattern)?.groups?.alternatives ??
+    pattern;
+  const unsupported = new Set<string>();
+  for (const match of alternatives.matchAll(UNSUPPORTED_IN_ALTERNATIVES)) {
+    if (match.groups?.unsupported) {
+      unsupported.add(match.groups.unsupported);
+    }
+  }
+  return Array.from(unsupported);
+}
+
 function validatePathExpression(path: string): string | undefined {
   try {
     const tokens = parsePathRegexp(path);
@@ -130,16 +153,21 @@ function validatePathExpression(path: string): string | undefined {
         if (!token.name) {
           return `Only named wildcards are allowed: ${path} (hint: add ":path" to the wildcard)`;
         }
-        if (
-          !PATH_DEFAULT_PATTERNS.includes(token.pattern) &&
-          // Allows (a|b|c) and ((?!a|b|c).*) regex
-          // Only limited regex is supported for now, due to performance considerations
-          // Allows all letters, numbers, and hyphens. Other characters must be escaped.
-          !/^(?<allowed>[\w-~]+(?:\|[^:|()]+)+)$|^\(\?!(?<disallowed>[\w-~]+(?:\|[^:|()]+)*)\)\.\*$/.test(
-            token.pattern.replace(/\\./g, ''),
-          )
-        ) {
-          return `Path ${path} cannot use unsupported regular expression wildcard. If the path includes special characters, they must be escaped with backslash (e.g. '\\(')`;
+        if (!PATH_DEFAULT_PATTERNS.includes(token.pattern)) {
+          if (
+            // Allows (a|b|c) and ((?!a|b|c).*) regex
+            // Only limited regex is supported for now, due to performance considerations
+            // Allows all letters, numbers, and hyphens. Other characters must be escaped.
+            !/^(?<allowed>[\w-~]+(?:\|[^:|()]+)+)$|^\(\?!(?<disallowed>[\w-~]+(?:\|[^:|()]+)*)\)\.\*$/.test(
+              token.pattern.replace(/\\./g, ''),
+            )
+          ) {
+            return `Path ${path} cannot use unsupported regular expression wildcard. If the path includes special characters, they must be escaped with backslash (e.g. '\\(')`;
+          }
+          const unsupported = findUnsupportedInAlternatives(token.pattern);
+          if (unsupported.length) {
+            return `Path ${path} cannot use ${LIST_FORMATTER.format(unsupported.map((syntax) => `\`${syntax}\``))} in the alternatives of wildcard :${token.name}. Each alternative is compared to the path segment as literal text, not as a regular expression: list the values to match (e.g. '(?!foo|bar).*') and escape special characters with a backslash (e.g. '\\.')`;
+          }
         }
         if (token.modifier && i !== tokens.length - 1) {
           return `Modifier ${token.modifier} is not allowed on wildcard :${token.name} in ${path}. Modifiers are only allowed in the last path component`;

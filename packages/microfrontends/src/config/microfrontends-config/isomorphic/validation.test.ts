@@ -79,6 +79,20 @@ describe('validation', () => {
           '/:path((?!a|b|c).*)/foo',
           '/:path((?!a|b|c).*)/:path*',
           '/packages/:path((?!brooklyn|chicago|miami|new-york|san-francisco|ecommerce|usecase|social).*)',
+          '/ship/:segment((?!ai|2024|2025).*)/:path*',
+          '/campaign/:path((?!index|ios/fake-door).*)',
+        ],
+      },
+      {
+        test: 'escaped special characters in regexes',
+        paths: [
+          '/:path(a\\(b\\)|c\\{d\\}|e\\[f\\])',
+          '/:path(a\\*b|c\\+d|e\\-f|g\\?h)',
+          '/:path(a\\|b|c\\.d|e\\:f|g\\\\h|i\\$j|k\\^l)',
+          '/:path((?!a\\(b\\)|c\\{d\\}|e\\[f\\]).*)',
+          '/:path((?!a\\*b|c\\+d|e\\-f|g\\?h).*)',
+          '/:path((?!a\\|b|c\\.d|e\\:f|g\\\\h|i\\$j|k\\^l).*)',
+          '/:path(a|b c|d@e|f%20g|h,i)',
         ],
       },
       {
@@ -377,6 +391,54 @@ describe('validation', () => {
           },
         }),
       ).toThrow(throws);
+    });
+
+    it.each([
+      {
+        // https://github.com/vercel/front/pull/101914 built with this path,
+        // which excluded nothing in production.
+        path: '/ship/:segment((?!ai\\x2f|ai$|admin\\x2f|admin$|api\\x2f|api$|2024\\x2f|2024$|2025\\x2f|2025$|2026\\x2f|2026$).*)/:path*',
+        wildcard: ':segment',
+        unsupported: '`\\x2f` and `$`',
+      },
+      { path: '/:path(a|b$)', unsupported: '`$`' },
+      { path: '/:path(a|^b)', unsupported: '`^`' },
+      { path: '/:path(a|b.c)', unsupported: '`.`' },
+      { path: '/:path(a|b.*)', unsupported: '`.` and `*`' },
+      { path: '/:path(a|b+)', unsupported: '`+`' },
+      { path: '/:path(a|[bc])', unsupported: '`[` and `]`' },
+      { path: '/:path(a|b})', unsupported: '`}`' },
+      { path: '/:path(a\\d|b)', unsupported: '`\\d`' },
+      { path: '/:path(a|b\\w\\s)', unsupported: '`\\w` and `\\s`' },
+      { path: '/:path(a|b\\x2F)', unsupported: '`\\x2F`' },
+      { path: '/:path(a|b\\u002f)', unsupported: '`\\u002f`' },
+      { path: '/:path((?!a\\x2f|a$).*)', unsupported: '`\\x2f` and `$`' },
+      { path: '/:path((?!a|b\\b).*)', unsupported: '`\\b`' },
+      { path: '/:path((?!a|b.c).*)', unsupported: '`.`' },
+      {
+        path: '/:path((?!a)\\..*)',
+        unsupported: '`(`, `?`, `)`, `.`, and `*`',
+      },
+    ])('should not allow $unsupported in the alternatives of $path', ({
+      path,
+      wildcard = ':path',
+      unsupported,
+    }) => {
+      expect(() =>
+        validateConfigPaths({
+          default: {
+            development: {
+              local: 'dev.this.is.unused',
+              fallback: 'prod.this.is.unused',
+            },
+            routing: [{ paths: [path] }],
+          },
+        }),
+      ).toThrow(
+        new Error(
+          `Invalid paths: Path ${path} cannot use ${unsupported} in the alternatives of wildcard ${wildcard}. Each alternative is compared to the path segment as literal text, not as a regular expression: list the values to match (e.g. '(?!foo|bar).*') and escape special characters with a backslash (e.g. '\\.'). See supported paths in the documentation https://vercel.com/docs/microfrontends/path-routing#supported-path-expressions.`,
+        ),
+      );
     });
 
     function createApplicationConfigs(
