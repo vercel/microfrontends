@@ -5,9 +5,10 @@ import {
   type NextFetchEvent,
   NextRequest,
 } from 'next/server.js';
-import { match, pathToRegexp } from 'path-to-regexp';
+import { match } from 'path-to-regexp';
 import { MicrofrontendConfigIsomorphic } from '../../config/microfrontends-config/isomorphic';
 import { DefaultApplication } from '../../config/microfrontends-config/isomorphic/application';
+import { matchRequestToPath } from '../../config/microfrontends-config/isomorphic/utils/match-request-to-path';
 import type { Config } from '../../config/schema/types';
 
 /** Replaces path wildcards (if they exist) with synthesized paths. */
@@ -305,6 +306,12 @@ export async function validateMiddlewareOnFlaggedPaths(
  * application. If an issue is found, this will throw an exception so that
  * it can be used with any test framework.
  *
+ * Paths are matched the way Vercel's proxy matches them in production, which
+ * is not how path-to-regexp does it: matching is case-sensitive, the path is
+ * not URL-decoded, and the alternatives of `:name(a|b)` and
+ * `:name((?!a|b).*)` are literal strings compared to a whole path segment
+ * (`(?!ai).*` excludes `/ai`, not `/ai-workshop`).
+ *
  * See [documentation](https://vercel.com/docs/microfrontends/troubleshooting#validaterouting) for more information.
  *
  * For example:
@@ -362,7 +369,7 @@ export function validateRouting(
       const matchesWithoutFlags = new Map<string, string>();
 
       for (const [matcher, applicationMatched] of matches.entries()) {
-        if (pathToRegexp(matcher.path).test(path)) {
+        if (matchRequestToPath(matcher.path, path)) {
           if (!matcher.flag || matcher.flag === flag) {
             const existingMatches =
               matchedApplications.get(applicationMatched) ?? [];

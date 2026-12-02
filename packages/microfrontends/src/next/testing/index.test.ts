@@ -4,6 +4,7 @@
 
 import { type NextRequest, NextResponse } from 'next/server';
 import { MicrofrontendConfigIsomorphic } from '../../config/microfrontends-config/isomorphic';
+import type { Config } from '../../config/schema/types';
 import {
   expandWildcards,
   validateMiddlewareConfig,
@@ -399,5 +400,123 @@ describe('next testing', () => {
           "- Expected /flagged to match micro-flagged, but it matched root-site (on fallback to default application). It would've matched micro-flagged if the my-flag flag was set. If this is what you want, replace /flagged in the paths-to-test list with {path: '/flagged', flag: 'my-flag'}.",
       ),
     );
+  });
+
+  describe('validateRouting matches paths like the proxy', () => {
+    function shipConfig(ship2026Catchall: string): Config {
+      return {
+        version: '1',
+        applications: {
+          'vercel-site': {
+            development: { fallback: 'testing.app' },
+          },
+          'vercel-ship': {
+            routing: [
+              {
+                paths: [
+                  '/ship/2024',
+                  '/ship/2024/:path*',
+                  '/ship/2025',
+                  '/ship/2025/:path*',
+                ],
+              },
+            ],
+          },
+          'ship-ai-2025': {
+            routing: [{ paths: ['/ship/ai', '/ship/ai/:path*'] }],
+          },
+          'ship-2026': {
+            routing: [{ paths: ['/ship', ship2026Catchall] }],
+          },
+        },
+      };
+    }
+
+    // The pattern from vercel/front#101914. path-to-regexp reads `\x2f` and
+    // `$` as regex, so the catch-all excludes /ship/ai there. The proxy reads
+    // them as literal characters, so in production it excluded nothing.
+    const REGEX_CATCHALL =
+      '/ship/:segment((?!ai\\x2f|ai$|admin\\x2f|admin$|api\\x2f|api$|2024\\x2f|2024$|2025\\x2f|2025$|2026\\x2f|2026$).*)/:path*';
+    const LIST_CATCHALL = '/ship/:path((?!ai|2024|2025).*)/:path*';
+    const LIST_CONFIG = new MicrofrontendConfigIsomorphic({
+      config: shipConfig(LIST_CATCHALL),
+    });
+
+    test('fails when the proxy matches a path to two applications', () => {
+      const config = shipConfig(REGEX_CATCHALL);
+      // Skips config validation: the proxy routes whatever config it is given,
+      // whether or not this version of the SDK accepts the pattern.
+      const validate = jest
+        .spyOn(MicrofrontendConfigIsomorphic, 'validate')
+        .mockReturnValueOnce(config);
+      const mfConfig = new MicrofrontendConfigIsomorphic({ config });
+      validate.mockRestore();
+
+      expect(() =>
+        validateRouting(mfConfig, {
+          'ship-ai-2025': ['/ship/ai', '/ship/ai/schedule'],
+          'vercel-ship': ['/ship/2024'],
+          'ship-2026': ['/ship', '/ship/sf'],
+        }),
+      ).toThrow(
+        new Error(
+          'Incorrect microfrontends routing detected:\n' +
+            '\n' +
+            `- /ship/ai can only match one application, but it matched multiple: ship-ai-2025 (on /ship/ai, /ship/ai/:path*), ship-2026 (on ${REGEX_CATCHALL})\n` +
+            `- /ship/ai/schedule can only match one application, but it matched multiple: ship-ai-2025 (on /ship/ai/:path*), ship-2026 (on ${REGEX_CATCHALL})\n` +
+            `- /ship/2024 can only match one application, but it matched multiple: vercel-ship (on /ship/2024, /ship/2024/:path*), ship-2026 (on ${REGEX_CATCHALL})`,
+        ),
+      );
+    });
+
+    test('compares alternatives to the whole path segment', () => {
+      expect(() =>
+        validateRouting(LIST_CONFIG, {
+          'ship-ai-2025': ['/ship/ai', '/ship/ai/', '/ship/ai/schedule'],
+          'vercel-ship': ['/ship/2024', '/ship/2025/schedule'],
+          'ship-2026': [
+            '/ship',
+            '/ship/sf',
+            '/ship/ai-workshop',
+            '/ship/ai-workshop/videos',
+            '/ship/2025-recap',
+          ],
+          'vercel-site': ['/shipping'],
+        }),
+      ).not.toThrow();
+    });
+
+    test('is case-sensitive and does not decode the path', () => {
+      expect(() =>
+        validateRouting(LIST_CONFIG, {
+          'ship-2026': ['/ship/AI', '/ship/%61i', '/ship/Ai/schedule'],
+          'vercel-site': ['/Ship', '/SHIP/ai'],
+        }),
+      ).not.toThrow();
+
+      expect(() =>
+        validateRouting(LIST_CONFIG, {
+          'ship-ai-2025': ['/ship/AI'],
+        }),
+      ).toThrow(
+        new Error(
+          'Incorrect microfrontends routing detected:\n' +
+            '\n' +
+            `- Expected /ship/AI to match ship-ai-2025, but it matched ship-2026 (on ${LIST_CATCHALL}).`,
+        ),
+      );
+
+      expect(() =>
+        validateRouting(MICROFRONTEND_CONFIG, {
+          'micro-a': ['/A'],
+        }),
+      ).toThrow(
+        new Error(
+          'Incorrect microfrontends routing detected:\n' +
+            '\n' +
+            '- Expected /A to match micro-a, but it matched root-site (on fallback to default application).',
+        ),
+      );
+    });
   });
 });
