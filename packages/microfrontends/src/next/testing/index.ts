@@ -389,12 +389,9 @@ export function validateRouting(
       }
       if (matchedApplications.size > 1) {
         const formattedMatches = Array.from(
-          matchedApplications
-            .entries()
-            .map(
-              ([matchedApplication, matchers]) =>
-                `${matchedApplication} (on ${matchers.join(', ')})`,
-            ),
+          matchedApplications.entries(),
+          ([matchedApplication, matchers]) =>
+            `${matchedApplication} (on ${matchers.join(', ')})`,
         ).join(', ');
         errors.push(
           `${path} can only match one application, but it matched multiple: ${formattedMatches}`,
