@@ -270,6 +270,10 @@ describe('withMicrofrontends: rewrites', () => {
           source: `/${docsAssetPrefix}/.well-known/vercel/flags`,
         },
         {
+          destination: '/.well-known/flags/manifest.json',
+          source: `/${docsAssetPrefix}/.well-known/flags/manifest.json`,
+        },
+        {
           destination: '/.well-known/vercel/rate-limit-api/:path*',
           source: `/${docsAssetPrefix}/.well-known/vercel/rate-limit-api/:path*`,
         },
@@ -315,6 +319,10 @@ describe('withMicrofrontends: rewrites', () => {
         {
           destination: '/.well-known/vercel/flags',
           source: `/${docsAssetPrefix}/.well-known/vercel/flags`,
+        },
+        {
+          destination: '/.well-known/flags/manifest.json',
+          source: `/${docsAssetPrefix}/.well-known/flags/manifest.json`,
         },
         {
           destination: '/.well-known/vercel/rate-limit-api/:path*',
@@ -401,6 +409,10 @@ describe('withMicrofrontends: rewrites', () => {
         {
           destination: '/.well-known/vercel/flags',
           source: '/custom-prefix/.well-known/vercel/flags',
+        },
+        {
+          destination: '/.well-known/flags/manifest.json',
+          source: '/custom-prefix/.well-known/flags/manifest.json',
         },
         {
           destination: '/.well-known/vercel/rate-limit-api/:path*',
