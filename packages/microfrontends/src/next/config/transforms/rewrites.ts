@@ -64,6 +64,14 @@ export function transform(args: TransformConfigInput): TransformConfigResponse {
           pathname: '/.well-known/vercel/flags',
         },
       });
+      // This is used by the Flags SDK in development: `next dev` serves the
+      // manifest of the flags of each application at the same path, so a
+      // child application needs its own path under its asset prefix.
+      rewrites.set(`/${app.getAssetPrefix()}/.well-known/flags/manifest.json`, {
+        destination: {
+          pathname: '/.well-known/flags/manifest.json',
+        },
+      });
       // This is used by the @vercel/firewall package to query a rate limit set
       // in the Vercel Firewall.
       rewrites.set(
